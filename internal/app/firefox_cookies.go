@@ -66,15 +66,21 @@ func findFirefoxProfileDir() (string, error) {
 					candidates = append(candidates, filepath.Join(ffDir, p))
 				} else if strings.HasPrefix(line, "Default=") {
 					p := strings.TrimPrefix(line, "Default=")
-					candidates = append([]string{filepath.Join(ffDir, p)}, candidates...)
+					// Default=1 仅是布尔标记，不是目录路径；只有包含路径分隔符的才是真实路径
+					if strings.Contains(p, "/") || strings.Contains(p, "\\") {
+						candidates = append([]string{filepath.Join(ffDir, p)}, candidates...)
+					}
 				}
 			}
 			f.Close()
 			for _, c := range candidates {
-				if fi, err := os.Stat(c); err == nil && fi.IsDir() {
+				// 必须确保该 Profile 目录下真正包含非空的 cookies.sqlite
+				if fi, err := os.Stat(filepath.Join(c, "cookies.sqlite")); err == nil && !fi.IsDir() && fi.Size() > 0 {
 					return c, nil
 				}
 			}
+		} else {
+			logf("[firefox] open profiles.ini failed: %v", err)
 		}
 
 		// 2. 扫描 Profiles 目录实体
@@ -87,10 +93,13 @@ func findFirefoxProfileDir() (string, error) {
 					continue
 				}
 				pDir := filepath.Join(profilesDir, e.Name())
-				if strings.Contains(e.Name(), "default-release") {
-					releaseCandidates = append(releaseCandidates, pDir)
-				} else {
-					otherCandidates = append(otherCandidates, pDir)
+				cPath := filepath.Join(pDir, "cookies.sqlite")
+				if fi, err := os.Stat(cPath); err == nil && !fi.IsDir() && fi.Size() > 0 {
+					if strings.Contains(e.Name(), "default-release") {
+						releaseCandidates = append(releaseCandidates, pDir)
+					} else {
+						otherCandidates = append(otherCandidates, pDir)
+					}
 				}
 			}
 			if len(releaseCandidates) > 0 {
@@ -105,6 +114,24 @@ func findFirefoxProfileDir() (string, error) {
 	return "", fmt.Errorf("未找到本地 Firefox 配置文件目录")
 }
 
+// syncToLocalData 将真实 Firefox profile 的 cookies 与容器映射热备至本地 data 目录
+func syncToLocalData(cPath, profDir string) {
+	dstDir := filepath.Join("data")
+	_ = os.MkdirAll(dstDir, 0755)
+	dst := filepath.Join(dstDir, "firefox_cookies.sqlite")
+	_ = copyFile(cPath, dst)
+	if fi, err := os.Stat(cPath + "-wal"); err == nil && !fi.IsDir() {
+		_ = copyFile(cPath+"-wal", dst+"-wal")
+	}
+	if fi, err := os.Stat(cPath + "-shm"); err == nil && !fi.IsDir() {
+		_ = copyFile(cPath+"-shm", dst+"-shm")
+	}
+	cJSON := filepath.Join(profDir, "containers.json")
+	if fi, err := os.Stat(cJSON); err == nil && !fi.IsDir() {
+		_ = copyFile(cJSON, filepath.Join(dstDir, "containers.json"))
+	}
+}
+
 // findFirefoxCookiesDB 寻找本地 Firefox 配置目录中的 cookies.sqlite
 func findFirefoxCookiesDB() (string, error) {
 	if custom := os.Getenv("FIREFOX_COOKIES_DB"); custom != "" {
@@ -113,7 +140,19 @@ func findFirefoxCookiesDB() (string, error) {
 		}
 	}
 
-	// 优先检查本地 data 目录（免疫 macOS launchd TCC 隐私限制）
+	// 1. 优先尝试直接读取系统真实 Firefox Profile 中的 cookies.sqlite（实时性最高，无须外部脚本同步）
+	if profDir, err := findFirefoxProfileDir(); err == nil {
+		cPath := filepath.Join(profDir, "cookies.sqlite")
+		if fi, err := os.Stat(cPath); err == nil && !fi.IsDir() && fi.Size() > 0 {
+			logf("[firefox] using live Firefox profile cookie DB: %s", cPath)
+			syncToLocalData(cPath, profDir)
+			return cPath, nil
+		}
+	} else {
+		logf("[firefox] direct profile read unavailable (%v), falling back to local data DB", err)
+	}
+
+	// 2. 备选读取本地 data 目录（供 Docker/沙盒等无法直接读取系统目录的环境使用）
 	localCandidates := []string{
 		filepath.Join("data", "firefox_cookies.sqlite"),
 		filepath.Join(".", "firefox_cookies.sqlite"),
@@ -122,13 +161,6 @@ func findFirefoxCookiesDB() (string, error) {
 		if fi, err := os.Stat(lc); err == nil && !fi.IsDir() && fi.Size() > 0 {
 			logf("[firefox] using local data cookie DB: %s", lc)
 			return lc, nil
-		}
-	}
-
-	if profDir, err := findFirefoxProfileDir(); err == nil {
-		cPath := filepath.Join(profDir, "cookies.sqlite")
-		if fi, err := os.Stat(cPath); err == nil && !fi.IsDir() && fi.Size() > 0 {
-			return cPath, nil
 		}
 	}
 
