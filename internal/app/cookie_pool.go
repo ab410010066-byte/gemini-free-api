@@ -130,9 +130,14 @@ func accountUpsert(label, cookie, note string) (int64, bool, error) {
 			if trimmedNote != "" {
 				newNote = trimmedNote
 			}
+			// 若账号是被管理员手动停用的（disabled 且 fail_count==0），同步新 cookie 时保留其停用状态，避免每 10 分钟自动同步又将其重新启用。
+			nextStatus := "enabled"
+			if a.Status == "disabled" && a.FailCount == 0 {
+				nextStatus = "disabled"
+			}
 			_, err := getDB().Exec(
-				`UPDATE accounts SET cookie=?, label=?, note=?, status='enabled', fail_count=0, last_error='', last_used_at=? WHERE id=?`,
-				c, newLabel, newNote, now, a.ID,
+				`UPDATE accounts SET cookie=?, label=?, note=?, status=?, fail_count=0, last_error='', last_used_at=? WHERE id=?`,
+				c, newLabel, newNote, nextStatus, now, a.ID,
 			)
 			if err != nil {
 				return a.ID, false, fmt.Errorf("更新账号失败: %w", err)
