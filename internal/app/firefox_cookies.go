@@ -266,7 +266,8 @@ func readFirefoxGoogleCookies() ([]FirefoxContainerAccount, error) {
 	}
 
 	cidRe := regexp.MustCompile(`userContextId=(\d+)`)
-	var accounts []FirefoxContainerAccount
+	var containerAccounts []FirefoxContainerAccount
+	var defaultAccounts []FirefoxContainerAccount
 
 	for attr, cmap := range groups {
 		sapisid, ok := cmap["SAPISID"]
@@ -292,13 +293,25 @@ func readFirefoxGoogleCookies() ([]FirefoxContainerAccount, error) {
 			parts = append(parts, fmt.Sprintf("%s=%s", k, v))
 		}
 
-		accounts = append(accounts, FirefoxContainerAccount{
+		acc := FirefoxContainerAccount{
 			UserContextID: cid,
 			ContainerName: name,
 			CookieString:  strings.Join(parts, "; "),
 			CookieCount:   len(cmap),
 			SAPISID:       sapisid,
-		})
+		}
+		if cid > 0 {
+			containerAccounts = append(containerAccounts, acc)
+		} else {
+			defaultAccounts = append(defaultAccounts, acc)
+		}
+	}
+
+	// 若已存在 Multi-Account Containers 分身容器帳號，則自動忽略未隔離的 Default 主環境 (cid=0)，
+	// 避免主環境殘留的 Google Cookie 每次同步時都被反覆匯入成無效/重複帳號。
+	accounts := containerAccounts
+	if len(accounts) == 0 {
+		accounts = defaultAccounts
 	}
 
 	if len(accounts) == 0 {
