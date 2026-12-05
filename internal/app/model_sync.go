@@ -25,7 +25,88 @@ var (
 	}
 	officialHexLocked = map[string]bool{}
 	officialModels    []OfficialModelItem
+
+	acctCapsMu sync.RWMutex
+	acctCaps   = map[int64]AccountCapabilities{}
 )
+
+// AccountCapabilities 记录单个账号经 otAQ7b 探针确认的可用模型能力。
+type AccountCapabilities struct {
+	AutoOnly  bool  `json:"auto_only"`
+	HasCarbon bool  `json:"has_carbon"`
+	HasNeon   bool  `json:"has_neon"`
+	ProbedAt  int64 `json:"probed_at"`
+}
+
+func saveAccountCapabilities(acctID int64, items []OfficialModelItem) AccountCapabilities {
+	hasHydrogen := false
+	hasCarbon := false
+	hasNeon := false
+	for _, it := range items {
+		switch it.HexID {
+		case hexFlash38:
+			if !it.Locked {
+				hasHydrogen = true
+			}
+		case hexArgon:
+			if !it.Locked {
+				hasCarbon = true
+			}
+		case hexPro31:
+			if !it.Locked {
+				hasNeon = true
+			}
+		}
+	}
+	caps := AccountCapabilities{
+		AutoOnly:  !hasHydrogen && !hasCarbon,
+		HasCarbon: hasCarbon,
+		HasNeon:   hasNeon,
+		ProbedAt:  time.Now().Unix(),
+	}
+	acctCapsMu.Lock()
+	acctCaps[acctID] = caps
+	acctCapsMu.Unlock()
+
+	if b, err := json.Marshal(caps); err == nil {
+		_ = kvSet(fmt.Sprintf("cap_acct_%d", acctID), string(b))
+	}
+	return caps
+}
+
+func getAccountCapabilities(acctID int64) (AccountCapabilities, bool) {
+	acctCapsMu.RLock()
+	c, ok := acctCaps[acctID]
+	acctCapsMu.RUnlock()
+	if ok {
+		return c, true
+	}
+	raw := kvGet(fmt.Sprintf("cap_acct_%d", acctID))
+	if raw != "" {
+		var parsed AccountCapabilities
+		if json.Unmarshal([]byte(raw), &parsed) == nil && parsed.ProbedAt > 0 {
+			acctCapsMu.Lock()
+			acctCaps[acctID] = parsed
+			acctCapsMu.Unlock()
+			return parsed, true
+		}
+	}
+	return AccountCapabilities{}, false
+}
+
+// accountSupportsModel 判断指定账号是否能在不触发静默降级的前提下承载该模型。
+// 仅在 Auto-only 受限账号（如仅有 Auto 选单、无 4 Hydrogen/Carbon/Thinking 的免费账号）上启用过滤：
+// 只允许用于无 Thinking、无媒体工具的 Hydrogen / Flash / Auto 請求。
+func accountSupportsModel(acctID int64, mc ModelConfig) bool {
+	caps, ok := getAccountCapabilities(acctID)
+	if !ok || !caps.AutoOnly {
+		return true
+	}
+	if mc.Thinking || mc.Tool > 0 {
+		return false
+	}
+	return mc.HexID == hexFlash38 || mc.HexID == hexFlash36 || mc.HexID == hexFlashLite || mc.HexID == "cf41b0e0dd7d53e5"
+}
 
 // GetOfficialModelsSnapshot 返回最近一次从 Google otAQ7b 同步的官方模型清单快照。
 func GetOfficialModelsSnapshot() []OfficialModelItem {
@@ -61,21 +142,8 @@ func sanitizeModelName(desc, name string) string {
 	return s
 }
 
-// FetchOfficialModelsFromGoogle 向 gemini.google.com 的 otAQ7b RPC 实时请求官方最新模型列表
-func FetchOfficialModelsFromGoogle() ([]OfficialModelItem, error) {
-	// 挑一个启用的账号作为探针
-	accts := accountList()
-	var acct *CookieAccount
-	for _, a := range accts {
-		if a.Status == "enabled" && a.Cookie != "" {
-			acct = &a
-			break
-		}
-	}
-	if acct == nil {
-		return nil, fmt.Errorf("cookie 池中无可用账号，无法向 Google 探针官方模型")
-	}
-
+// fetchModelsForAccount 向指定账号的 otAQ7b RPC 请求其模型列表。
+func fetchModelsForAccount(acct CookieAccount) ([]OfficialModelItem, error) {
 	cookie := acct.Cookie
 	sapisid := extractSAPISID(cookie)
 	if sapisid == "" {
@@ -114,6 +182,40 @@ func FetchOfficialModelsFromGoogle() ([]OfficialModelItem, error) {
 	}
 
 	return parseOTAQ7bResponse(body)
+}
+
+// FetchOfficialModelsFromGoogle 向 gemini.google.com 的 otAQ7b RPC 实时请求官方最新模型列表，
+// 并顺带探针更新池中各启用账号的能力标签（AutoOnly / Carbon / Neon）。
+func FetchOfficialModelsFromGoogle() ([]OfficialModelItem, error) {
+	accts := accountList()
+	var bestItems []OfficialModelItem
+	var lastErr error
+
+	for _, a := range accts {
+		if a.Status != "enabled" || a.Cookie == "" {
+			continue
+		}
+		items, err := fetchModelsForAccount(a)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		caps := saveAccountCapabilities(a.ID, items)
+		if caps.AutoOnly {
+			logf("[models] 账号 #%d (%s) 能力探针: Auto-only（仅限非思考 Hydrogen/Auto）", a.ID, a.Label)
+		}
+		if len(items) > len(bestItems) {
+			bestItems = items
+		}
+	}
+
+	if len(bestItems) > 0 {
+		return bestItems, nil
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("cookie 池中无可用账号，无法向 Google 探针官方模型")
 }
 
 // parseOTAQ7bResponse 解析 otAQ7b 原始响应并提取模型项

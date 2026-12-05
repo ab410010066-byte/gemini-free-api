@@ -486,6 +486,18 @@ func pickCookieAccount() (*CookieAccount, bool) {
 // 任何 Google Web 端会话若受到并发推流，均会被 Google 风控判定为异常重放或并发冲突，
 // 导致 BardErrorInfo [1095] 限流或整组 Cookie 被服务端注销踢下线。
 func pickCookieAccountExcept(skip map[int64]bool) (*CookieAccount, bool) {
+	return pickCookieAccountFiltered(skip, nil)
+}
+
+// pickCookieAccountForModel 按目标模型能力过滤挑选可用账号，避免把 Thinking / Carbon / Neon 等请求
+// 路由给 Auto-only 受限账号（如仅有 Auto 选单的账号），防止被 Google 静默降级。
+func pickCookieAccountForModel(mc ModelConfig, skip map[int64]bool) (*CookieAccount, bool) {
+	return pickCookieAccountFiltered(skip, func(a CookieAccount) bool {
+		return accountSupportsModel(a.ID, mc)
+	})
+}
+
+func pickCookieAccountFiltered(skip map[int64]bool, allow func(CookieAccount) bool) (*CookieAccount, bool) {
 	pickMu.Lock()
 	defer pickMu.Unlock()
 	// 健康的排前面，同样健康的按最久未用轮转。
@@ -507,6 +519,9 @@ func pickCookieAccountExcept(skip map[int64]bool) (*CookieAccount, bool) {
 			continue
 		}
 		if skip[a.ID] {
+			continue
+		}
+		if allow != nil && !allow(a) {
 			continue
 		}
 

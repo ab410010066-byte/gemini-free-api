@@ -269,6 +269,30 @@ func TestExtractUpstreamModel(t *testing.T) {
 	modelsMu.Unlock()
 }
 
+func TestAccountSupportsModelAutoOnly(t *testing.T) {
+	acctCapsMu.Lock()
+	acctCaps[9999] = AccountCapabilities{AutoOnly: true, ProbedAt: 1}
+	acctCapsMu.Unlock()
+	defer func() {
+		acctCapsMu.Lock()
+		delete(acctCaps, 9999)
+		acctCapsMu.Unlock()
+	}()
+
+	if !accountSupportsModel(9999, ModelConfig{HexID: hexFlash38, Thinking: false}) {
+		t.Error("Auto-only 账号应该允许无 Thinking 的 4 Hydrogen")
+	}
+	if accountSupportsModel(9999, ModelConfig{HexID: hexFlash38, Thinking: true}) {
+		t.Error("Auto-only 账号不应该用于 4 Hydrogen Thinking")
+	}
+	if accountSupportsModel(9999, ModelConfig{HexID: hexArgon, Thinking: false}) {
+		t.Error("Auto-only 账号不应该用于 4 Carbon")
+	}
+	if accountSupportsModel(9999, ModelConfig{HexID: hexFlash36, Tool: toolImage}) {
+		t.Error("Auto-only 账号不应该用于媒体生成工具")
+	}
+}
+
 // 没配 cookie 时 3.1 Pro 必然被静默降级成 Flash-Lite，不如干脆不暴露：
 // 让客户端在选型时就拿到明确错误，而不是拿到一个"成功但其实不是 Pro"的回复。
 // （配了有效 cookie 时它是真能用的，见 availableModels 注释。）

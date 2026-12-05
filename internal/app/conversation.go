@@ -656,7 +656,7 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 			needsCookie := budget > 0 && len(prompt) > budget
 
 			if !anonFirstEligible(mc, needsCookie) {
-				if a, ok := pickCookieAccountExcept(triedAccounts); ok {
+				if a, ok := pickCookieAccountForModel(mc, triedAccounts); ok {
 					triedAccounts[a.ID] = true
 					conv.cookie = a.Cookie
 					conv.sapisid = extractSAPISID(a.Cookie)

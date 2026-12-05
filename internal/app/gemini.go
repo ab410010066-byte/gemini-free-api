@@ -375,7 +375,7 @@ func streamGenerateWithFiles(prompt, latest string, mc ModelConfig, pending []pe
 		// 挑空闲账号（单账号严格单并发，防止 Google 会话冲突导致踢下线）。
 		// 若当前所有账号都在途，短暂停留等待空闲，避免直接丢弃。
 		for waitRound := 0; waitRound < 30; waitRound++ {
-			if a, ok := pickCookieAccount(); ok {
+			if a, ok := pickCookieAccountForModel(mc, nil); ok {
 				acct = a
 				break
 			}
@@ -485,7 +485,7 @@ func streamGenerateWithFiles(prompt, latest string, mc ModelConfig, pending []pe
 		logf("[cookie] 账号 #%d 不可用，换下一个：%v", acct.ID, err)
 		ReleaseAccountSlot(acct.ID)
 		cookieID, cookieLabel = 0, ""
-		acct, _ = pickCookieAccountExcept(tried) // 取不到时返回 nil，循环自然结束
+		acct, _ = pickCookieAccountForModel(mc, tried) // 取不到时返回 nil，循环自然结束
 	}
 	if lastCookieErr != nil && cookieStr == "" {
 		if !rtCfg().FallbackAnon {
