@@ -244,6 +244,25 @@ func TestExtractUpstreamModel(t *testing.T) {
 	if got := extractUpstreamModel(rejectedRaw); got != "" {
 		t.Errorf("被拒响应应返回空, got %q", got)
 	}
+	// 动态 HexID 反查与锁定降级提示
+	hydrogenRaw := `[["wrb.fr",null,"[null,[\"c_x\",\"r_y\"],null,null,[[\"rc_z\",[\"hi\"]]],null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,\"56fdd199312815e2\",null,null,\"4 Hydrogen\",true]"]]`
+	if got := extractUpstreamModel(hydrogenRaw); got != "4 Hydrogen" {
+		t.Errorf("56fdd199312815e2 应取到 '4 Hydrogen', got %q", got)
+	}
+	carbonRaw := `[["wrb.fr",null,"[null,[\"c_x\",\"r_y\"],null,null,[[\"rc_z\",[\"hi\"]]],null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,\"95a4c0abcba24364\",null,null,\"4 Hydrogen\",true]"]]`
+	if got := extractUpstreamModel(carbonRaw); got != "4 Carbon" {
+		t.Errorf("95a4c0abcba24364 应取到 '4 Carbon', got %q", got)
+	}
+	modelsMu.Lock()
+	officialHexLocked[hexPro31] = true
+	modelsMu.Unlock()
+	neonRaw := `[["wrb.fr",null,"[null,[\"c_x\",\"r_y\"],null,null,[[\"rc_z\",[\"hi\"]]],null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,\"e6fa609c3fa255c0\",null,null,\"4 Hydrogen\",true]"]]`
+	if got := extractUpstreamModel(neonRaw); got != "4 Neon (降級為 4 Hydrogen)" {
+		t.Errorf("锁定模型降级应提示 '4 Neon (降級為 4 Hydrogen)', got %q", got)
+	}
+	modelsMu.Lock()
+	delete(officialHexLocked, hexPro31)
+	modelsMu.Unlock()
 }
 
 // 没配 cookie 时 3.1 Pro 必然被静默降级成 Flash-Lite，不如干脆不暴露：

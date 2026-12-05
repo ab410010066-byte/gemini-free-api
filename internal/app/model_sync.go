@@ -12,7 +12,29 @@ import (
 
 var (
 	modelsMu sync.RWMutex
+
+	// officialHexNames 记录从 Google otAQ7b 实时同步的 HexID -> 官方显示名映射，
+	// 供 extractUpstreamModel 动态反查，避免 Google 模型更名后判读错误。
+	officialHexNames = map[string]string{
+		hexFlashLite: "Auto",
+		hexFlash38:   "4 Hydrogen",
+		hexPro31:     "4 Neon",
+		hexArgon:     "4 Carbon",
+		hexFlash36:   "3.6 Flash",
+		"cf41b0e0dd7d53e5": "3.5 Flash-Lite",
+	}
+	officialHexLocked = map[string]bool{}
+	officialModels    []OfficialModelItem
 )
+
+// GetOfficialModelsSnapshot 返回最近一次从 Google otAQ7b 同步的官方模型清单快照。
+func GetOfficialModelsSnapshot() []OfficialModelItem {
+	modelsMu.RLock()
+	defer modelsMu.RUnlock()
+	out := make([]OfficialModelItem, len(officialModels))
+	copy(out, officialModels)
+	return out
+}
 
 // OfficialModelItem 包含从 Google otAQ7b 返回的权威模型项
 type OfficialModelItem struct {
@@ -186,6 +208,11 @@ func SyncOfficialModels() ([]string, error) {
 
 	// 从默认内置模型基底出发，保证基础模型、媒体工具等永不丢失
 	newModels := cloneDefaultModels()
+	newHexNames := map[string]string{
+		hexFlash36:         "3.6 Flash",
+		"cf41b0e0dd7d53e5": "3.5 Flash-Lite",
+	}
+	newHexLocked := map[string]bool{}
 
 	for _, item := range items {
 		baseID := sanitizeModelName(item.Desc, item.Name)
@@ -193,6 +220,9 @@ func SyncOfficialModels() ([]string, error) {
 		if desc == "" {
 			desc = item.Name
 		}
+
+		newHexNames[item.HexID] = desc
+		newHexLocked[item.HexID] = item.Locked
 
 		baseMC := ModelConfig{
 			HexID:    item.HexID,
@@ -224,6 +254,8 @@ func SyncOfficialModels() ([]string, error) {
 		case hexFlashLite:
 			newModels["gemini-3.5-flash-lite"] = baseMC
 			newModels["gemini-3.5-flash-lite-thinking"] = thinkingMC
+			newModels["gemini-auto"] = baseMC
+			newModels["gemini-auto-thinking"] = thinkingMC
 		case hexArgon:
 			newModels["gemini-4-argon"] = baseMC
 			newModels["gemini-argon"] = baseMC
@@ -241,6 +273,9 @@ func SyncOfficialModels() ([]string, error) {
 	}
 
 	Models = newModels
+	officialHexNames = newHexNames
+	officialHexLocked = newHexLocked
+	officialModels = items
 	var updatedNames []string
 	for k := range Models {
 		updatedNames = append(updatedNames, k)

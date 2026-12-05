@@ -86,8 +86,14 @@ var defaultModels = map[string]ModelConfig{
 	"gemini-3.1-pro-thinking":        {HexID: hexPro31, Mode: 2, Thinking: true, Desc: "3.1 Pro with extended thinking; needs a signed-in cookie"},
 	"gemini-3.8-flash-thinking":      {HexID: hexFlash38, Mode: 2, Thinking: true, Desc: "3.8 Flash with extended thinking; needs a signed-in cookie"},
 	"gemini-3.7-flash-thinking":      {HexID: hexFlash38, Mode: 2, Thinking: true, Desc: "alias of gemini-3.8-flash-thinking"},
-	"gemini-4-argon":                 {HexID: hexArgon, Mode: 2, Thinking: true, Desc: "Gemini 4 Argon; Google flagship frontier reasoning model (server-side locked by Google)"},
-	"gemini-argon":                   {HexID: hexArgon, Mode: 2, Thinking: true, Desc: "alias of gemini-4-argon"},
+	"gemini-4-argon":                 {HexID: hexArgon, Mode: 2, Thinking: true, Desc: "alias of gemini-4-carbon-thinking"},
+	"gemini-argon":                   {HexID: hexArgon, Mode: 2, Thinking: true, Desc: "alias of gemini-4-carbon-thinking"},
+	"gemini-4-hydrogen":              {HexID: hexFlash38, Mode: 2, Desc: "4 Hydrogen (Everyday help)"},
+	"gemini-4-hydrogen-thinking":     {HexID: hexFlash38, Mode: 2, Thinking: true, Desc: "4 Hydrogen with extended thinking"},
+	"gemini-4-carbon":                {HexID: hexArgon, Mode: 2, Desc: "4 Carbon (Code & complex work)"},
+	"gemini-4-carbon-thinking":       {HexID: hexArgon, Mode: 2, Thinking: true, Desc: "4 Carbon with extended thinking"},
+	"gemini-4-neon":                  {HexID: hexPro31, Mode: 2, Desc: "4 Neon (Deeper analysis; requires paid account)"},
+	"gemini-4-neon-thinking":         {HexID: hexPro31, Mode: 2, Thinking: true, Desc: "4 Neon with extended thinking; requires paid account"},
 
 	// 媒体生成。inner[49] 一填，服务端换后端模型出图/出乐；产物走 hNvQHb + 下载 host
 	// 取回，以 base64 data URL 塞进 content 返回。都要登录态，没 cookie 时不暴露。
@@ -802,8 +808,8 @@ func streamGenerateWithFiles(prompt, latest string, mc ModelConfig, pending []pe
 var upstreamModelRe = regexp.MustCompile(`\\"([0-9a-f]{16})\\",null,null,\\"([^"\\]{1,40})\\"`)
 
 // extractUpstreamModel 取服务端实际使用的模型名。
-// Google 服务端响应帧里的文字字段往往统一定义为 "3.5 Flash-Lite" / "3.5 Flash-Lite High"（内部基础框架名），
-// 真实路由与执行模型由其前方的 16 位 HexID 严格决定，因此优先按权威 HexID 反查官方真实模型。
+// Google 服务端响应帧里的文字字段往往统一定义为 "4 Hydrogen" / "3.5 Flash-Lite"（内部基础框架名），
+// 真实路由与执行模型由其前方的 16 位 HexID 决定，因此优先按 otAQ7b 实时同步的 HexID 映射反查官方真实模型。
 func extractUpstreamModel(raw string) string {
 	m := upstreamModelRe.FindAllStringSubmatch(raw, -1)
 	if len(m) == 0 {
@@ -815,32 +821,30 @@ func extractUpstreamModel(raw string) string {
 
 	hasThinking := strings.Contains(rawLabel, "High") || extractReasoning(raw) != ""
 
-	switch hexID {
-	case hexArgon: // 95a4c0abcba24364
-		if hasThinking {
-			return "4 Argon (Thinking)"
-		}
-		return "4 Argon"
-	case hexPro31: // e6fa609c3fa255c0
-		if hasThinking {
-			return "3.1 Pro (Thinking)"
-		}
-		return "3.1 Pro"
-	case hexFlash38: // 56fdd199312815e2
-		if hasThinking {
-			return "3.8 Flash (Thinking)"
-		}
-		return "3.8 Flash"
-	case hexFlash36: // fbb127bbb056c959
+	if hexID == hexFlash36 { // fbb127bbb056c959
 		if hasThinking && !strings.Contains(rawLabel, "扩展") {
 			return "3.6 Flash (Thinking)"
 		}
 		return rawLabel
-	case hexFlashLite, "cf41b0e0dd7d53e5":
-		if hasThinking {
-			return "3.5 Flash-Lite (Thinking)"
+	}
+
+	modelsMu.RLock()
+	officialName, ok := officialHexNames[hexID]
+	isLocked := officialHexLocked[hexID]
+	modelsMu.RUnlock()
+
+	if ok && officialName != "" {
+		// 若该模型在当前账号被锁定（如免费账号请求 4 Neon），Google 会静默降级到 rawLabel（如 4 Hydrogen）
+		if isLocked && rawLabel != "" && !strings.EqualFold(rawLabel, officialName) {
+			if hasThinking {
+				return fmt.Sprintf("%s (降級為 %s Thinking)", officialName, rawLabel)
+			}
+			return fmt.Sprintf("%s (降級為 %s)", officialName, rawLabel)
 		}
-		return "3.5 Flash-Lite"
+		if hasThinking {
+			return officialName + " (Thinking)"
+		}
+		return officialName
 	}
 
 	return rawLabel
