@@ -253,6 +253,10 @@ func TestExtractUpstreamModel(t *testing.T) {
 	if got := extractUpstreamModel(carbonRaw); got != "4 Carbon" {
 		t.Errorf("95a4c0abcba24364 应取到 '4 Carbon', got %q", got)
 	}
+	autoRaw := `[["wrb.fr",null,"[null,[\"c_x\",\"r_y\"],null,null,[[\"rc_z\",[\"hi\"]]],null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,\"cf41b0e0dd7d53e5\",null,null,\"4 Hydrogen\",true]"]]`
+	if got := extractUpstreamModel(autoRaw); got != "Auto (4 Hydrogen)" {
+		t.Errorf("cf41b0e0dd7d53e5 应取到 'Auto (4 Hydrogen)', got %q", got)
+	}
 	modelsMu.Lock()
 	officialHexLocked[hexPro31] = true
 	modelsMu.Unlock()

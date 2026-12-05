@@ -16,12 +16,12 @@ var (
 	// officialHexNames 记录从 Google otAQ7b 实时同步的 HexID -> 官方显示名映射，
 	// 供 extractUpstreamModel 动态反查，避免 Google 模型更名后判读错误。
 	officialHexNames = map[string]string{
-		hexFlashLite: "Auto",
-		hexFlash38:   "4 Hydrogen",
-		hexPro31:     "4 Neon",
-		hexArgon:     "4 Carbon",
-		hexFlash36:   "3.6 Flash",
-		"cf41b0e0dd7d53e5": "3.5 Flash-Lite",
+		hexFlashLite:       "Auto",
+		hexFlash38:         "4 Hydrogen",
+		hexPro31:           "4 Neon",
+		hexArgon:           "4 Carbon",
+		hexFlash36:         "3.6 Flash",
+		"cf41b0e0dd7d53e5": "Auto",
 	}
 	officialHexLocked = map[string]bool{}
 	officialModels    []OfficialModelItem
@@ -210,7 +210,7 @@ func SyncOfficialModels() ([]string, error) {
 	newModels := cloneDefaultModels()
 	newHexNames := map[string]string{
 		hexFlash36:         "3.6 Flash",
-		"cf41b0e0dd7d53e5": "3.5 Flash-Lite",
+		"cf41b0e0dd7d53e5": "Auto",
 	}
 	newHexLocked := map[string]bool{}
 

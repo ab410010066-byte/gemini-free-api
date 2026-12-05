@@ -834,6 +834,13 @@ func extractUpstreamModel(raw string) string {
 	modelsMu.RUnlock()
 
 	if ok && officialName != "" {
+		// Auto 模式（8c46e95b1a07cecc / cf41b0e0dd7d53e5）：结合 Google 帧内实际路由的模型名一起展示
+		if strings.EqualFold(officialName, "Auto") && rawLabel != "" && !strings.EqualFold(rawLabel, "Auto") {
+			if hasThinking {
+				return fmt.Sprintf("Auto (%s Thinking)", rawLabel)
+			}
+			return fmt.Sprintf("Auto (%s)", rawLabel)
+		}
 		// 若该模型在当前账号被锁定（如免费账号请求 4 Neon），Google 会静默降级到 rawLabel（如 4 Hydrogen）
 		if isLocked && rawLabel != "" && !strings.EqualFold(rawLabel, officialName) {
 			if hasThinking {
