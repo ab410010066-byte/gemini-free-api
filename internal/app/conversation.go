@@ -655,8 +655,10 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 			prompt, latest := messagesToPrompt(messages, tools, toolChoice)
 			needsCookie := budget > 0 && len(prompt) > budget
 
+			var pickedAcctID int64
 			if !anonFirstEligible(mc, needsCookie) {
 				if a, ok := pickCookieAccountForModel(mc, triedAccounts); ok {
+					pickedAcctID = a.ID
 					triedAccounts[a.ID] = true
 					conv.cookie = a.Cookie
 					conv.sapisid = extractSAPISID(a.Cookie)
@@ -677,6 +679,9 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 			}
 
 			res, err := streamGenerateConvWithLatest(prompt, latest, mc, conv, onDelta, onReasoning)
+			if pickedAcctID > 0 {
+				ReleaseAccountSlot(pickedAcctID)
+			}
 			lastRes = res
 			if err == nil {
 				text := extractResponseText(res.Raw)

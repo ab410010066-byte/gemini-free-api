@@ -387,15 +387,16 @@ func streamGenerateWithFiles(prompt, latest string, mc ModelConfig, pending []pe
 		}
 	}
 	preferProxy := int64(0)
+	var cookieID int64
+	var cookieLabel string
 	if acct != nil {
 		preferProxy = acct.ProxyID
+		cookieID, cookieLabel = acct.ID, accountDisplayName(acct)
 	}
 
 	// 出错时也要把「用了哪个号 / 哪个出口」带回去，否则失败记录里全是空白。
 	// picked 是拿到 slot 之后才填的，闭包捕获它，后面每次 attrib 都带上当时的出口。
 	var picked Proxy
-	var cookieID int64
-	var cookieLabel string
 	defer func() {
 		if cookieID > 0 {
 			ReleaseAccountSlot(cookieID)
