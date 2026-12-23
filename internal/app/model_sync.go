@@ -32,18 +32,21 @@ var (
 
 // AccountCapabilities 记录单个账号经 otAQ7b 探针确认的可用模型能力。
 type AccountCapabilities struct {
-	AutoOnly  bool  `json:"auto_only"`
-	HasCarbon bool  `json:"has_carbon"`
-	HasNeon   bool  `json:"has_neon"`
-	ProbedAt  int64 `json:"probed_at"`
+	AutoOnly    bool            `json:"auto_only"`
+	HasCarbon   bool            `json:"has_carbon"`
+	HasNeon     bool            `json:"has_neon"`
+	LockedHexes map[string]bool `json:"locked_hexes,omitempty"`
+	ProbedAt    int64           `json:"probed_at"`
 }
 
 func saveAccountCapabilities(acctID int64, items []OfficialModelItem) AccountCapabilities {
 	hasManualModel := false
 	hasCarbon := false
 	hasNeon := false
+	lockedHexes := map[string]bool{}
 	for _, it := range items {
 		if it.Locked {
+			lockedHexes[it.HexID] = true
 			continue
 		}
 		isAutoHex := it.HexID == hexFlashLite || it.HexID == "cf41b0e0dd7d53e5" || strings.EqualFold(strings.TrimSpace(it.Name), "Auto")
@@ -58,10 +61,11 @@ func saveAccountCapabilities(acctID int64, items []OfficialModelItem) AccountCap
 		}
 	}
 	caps := AccountCapabilities{
-		AutoOnly:  !hasManualModel,
-		HasCarbon: hasCarbon,
-		HasNeon:   hasNeon,
-		ProbedAt:  time.Now().Unix(),
+		AutoOnly:    !hasManualModel,
+		HasCarbon:   hasCarbon,
+		HasNeon:     hasNeon,
+		LockedHexes: lockedHexes,
+		ProbedAt:    time.Now().Unix(),
 	}
 	acctCapsMu.Lock()
 	acctCaps[acctID] = caps
@@ -94,17 +98,23 @@ func getAccountCapabilities(acctID int64) (AccountCapabilities, bool) {
 }
 
 // accountSupportsModel 判断指定账号是否能在不触发静默降级的前提下承载该模型。
-// 仅在 Auto-only 受限账号（如仅有 Auto 选单、无 4 Hydrogen/Carbon/Thinking 的免费账号）上启用过滤：
-// 只允许用于无 Thinking、无媒体工具的 Hydrogen / Flash / Auto 請求。
+// 1. 若该模型 HexID 在此账号的 otAQ7b 清单中明确标记为 locked=true（需付费账号），则拒绝使用此免费账号；
+// 2. 若为 Auto-only 受限账号（仅有 Auto 选单），只允许用于无 Thinking、无媒体工具的 Auto / Flash 请求。
 func accountSupportsModel(acctID int64, mc ModelConfig) bool {
 	caps, ok := getAccountCapabilities(acctID)
-	if !ok || !caps.AutoOnly {
+	if !ok {
+		return true
+	}
+	if caps.LockedHexes[mc.HexID] {
+		return false
+	}
+	if !caps.AutoOnly {
 		return true
 	}
 	if mc.Thinking || mc.Tool > 0 {
 		return false
 	}
-	return mc.HexID == hexFlash38 || mc.HexID == hexFlash36 || mc.HexID == hexFlashLite || mc.HexID == "cf41b0e0dd7d53e5"
+	return mc.HexID == hexFlash36 || mc.HexID == hexFlashLite || mc.HexID == "cf41b0e0dd7d53e5"
 }
 
 // GetOfficialModelsSnapshot 返回最近一次从 Google otAQ7b 同步的官方模型清单快照。

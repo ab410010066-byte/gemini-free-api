@@ -272,24 +272,40 @@ func TestExtractUpstreamModel(t *testing.T) {
 func TestAccountSupportsModelAutoOnly(t *testing.T) {
 	acctCapsMu.Lock()
 	acctCaps[9999] = AccountCapabilities{AutoOnly: true, ProbedAt: 1}
+	acctCaps[9998] = AccountCapabilities{
+		AutoOnly:    false,
+		HasNeon:     true,
+		LockedHexes: map[string]bool{hexFlash38: true},
+		ProbedAt:    1,
+	}
 	acctCapsMu.Unlock()
 	defer func() {
 		acctCapsMu.Lock()
 		delete(acctCaps, 9999)
+		delete(acctCaps, 9998)
 		acctCapsMu.Unlock()
 	}()
 
-	if !accountSupportsModel(9999, ModelConfig{HexID: hexFlash38, Thinking: false}) {
-		t.Error("Auto-only 账号应该允许无 Thinking 的 4 Hydrogen")
+	if !accountSupportsModel(9999, ModelConfig{HexID: hexFlashLite, Thinking: false}) {
+		t.Error("Auto-only 账号应该允许无 Thinking 的 Auto")
 	}
-	if accountSupportsModel(9999, ModelConfig{HexID: hexFlash38, Thinking: true}) {
-		t.Error("Auto-only 账号不应该用于 4 Hydrogen Thinking")
+	if accountSupportsModel(9999, ModelConfig{HexID: hexFlash38, Thinking: false}) {
+		t.Error("Auto-only 账号不应该用于 3.8 Flash / Helium（会降级为 3.5 Flash-Lite）")
+	}
+	if accountSupportsModel(9999, ModelConfig{HexID: hexFlashLite, Thinking: true}) {
+		t.Error("Auto-only 账号不应该用于 Thinking")
 	}
 	if accountSupportsModel(9999, ModelConfig{HexID: hexArgon, Thinking: false}) {
 		t.Error("Auto-only 账号不应该用于 4 Carbon")
 	}
 	if accountSupportsModel(9999, ModelConfig{HexID: hexFlash36, Tool: toolImage}) {
 		t.Error("Auto-only 账号不应该用于媒体生成工具")
+	}
+	if accountSupportsModel(9998, ModelConfig{HexID: hexFlash38, Thinking: true}) {
+		t.Error("otAQ7b 标记 locked=true 的模型不应调度给免费账号")
+	}
+	if !accountSupportsModel(9998, ModelConfig{HexID: hexPro31, Thinking: true}) {
+		t.Error("otAQ7b 未锁定的 Neon 应该允许调度")
 	}
 }
 

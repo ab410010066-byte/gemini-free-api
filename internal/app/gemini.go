@@ -488,16 +488,16 @@ func streamGenerateWithFiles(prompt, latest string, mc ModelConfig, pending []pe
 		cookieID, cookieLabel = 0, ""
 		acct, _ = pickCookieAccountForModel(mc, tried) // 取不到时返回 nil，循环自然结束
 	}
-	if lastCookieErr != nil && cookieStr == "" {
+	if cookieStr == "" && !anonFirstEligible(mc, needsLoginForAttachment) {
 		if !rtCfg().FallbackAnon {
-			// 默认报错而不是降级：cookie 失效后上游不会拒绝，只是把你当匿名用户，
-			// 纯文本请求照样 200 —— 于是 3.1 Pro 被静默降级成 3.5 Flash-Lite、
-			// 思考链消失，客户端完全看不出来。宁可明确失败也不给假的成功。
-			return attrib(fmt.Errorf("cookie 池里 %d 个账号都不可用（最后一个：%w）；"+
-				"到面板「Cookie 池」用「检测」按钮逐个排查，或打开 fallback_anon 降级匿名",
-				len(tried), lastCookieErr))
+			if lastCookieErr != nil {
+				return attrib(fmt.Errorf("cookie 池里 %d 个账号都不可用（最后一个：%w）；"+
+					"到面板「Cookie 池」用「检测」按钮逐个排查，或打开 fallback_anon 降级匿名",
+					len(tried), lastCookieErr))
+			}
+			return attrib(fmt.Errorf("当前没有已解锁此模型的可用账号（该模型可能需要付费 Pro 账号，或所有可用账号均在忙）；请改用已解锁模型（如 gemini-4-neon / gemini-auto）或打开 fallback_anon"))
 		}
-		logf("[cookie] 试过的 %d 个账号都不可用，本次降级匿名（能力会退化到匿名档）", len(tried))
+		logf("[cookie] 无可用账号（试过 %d 个），本次降级匿名（能力会退化到匿名档）", len(tried))
 		cookieID, cookieLabel = 0, ""
 	}
 	// 附件（图片 / 视频 / 文档 / 音频）：上传要 cookie，且必须走跟正式请求同一个出口。
