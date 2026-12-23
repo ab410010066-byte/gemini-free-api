@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/pkoukk/tiktoken-go"
@@ -14,30 +15,41 @@ import (
 // 加载一次到内存（~5MB），后续 Encode 每次 ~微秒级。
 var (
 	tokenizer     *tiktoken.Tiktoken
+	tokenizerMu   sync.RWMutex
 	tokenizerOnce sync.Once
 	tokenizerOK   bool
 )
 
 func initTokenizer() {
 	tokenizerOnce.Do(func() {
-		// tiktoken-go 第一次加载会从远端下 cl100k_base.tiktoken (~3MB)，
-		// 缓存到 ${TIKTOKEN_CACHE_DIR} 或 ${HOME}/.cache/tiktoken。
-		// docker 镜像里建议预先 docker build 时缓存。
+		// 默认缓存到持久化的 data/tiktoken_cache，避免 macOS 重启清空 /var/folders 导致每次冷启动重新下载
+		if os.Getenv("TIKTOKEN_CACHE_DIR") == "" {
+			cacheDir := filepath.Join("data", "tiktoken_cache")
+			if err := os.MkdirAll(cacheDir, 0755); err == nil {
+				_ = os.Setenv("TIKTOKEN_CACHE_DIR", cacheDir)
+			}
+		}
 		t, err := tiktoken.GetEncoding("cl100k_base")
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[tokenizer] init failed (will fall back to chars/4): %v\n", err)
 			return
 		}
+		tokenizerMu.Lock()
 		tokenizer = t
 		tokenizerOK = true
+		tokenizerMu.Unlock()
 	})
 }
 
 // countTokens 返回文本的近似 token 数。
-// tokenizer 加载失败时退回到 chars/4 估算。
+// tokenizer 加载失败或仍在后台初始化时退回到 chars/4 估算。
 func countTokens(s string) int {
-	if !tokenizerOK || tokenizer == nil {
+	tokenizerMu.RLock()
+	ok := tokenizerOK
+	t := tokenizer
+	tokenizerMu.RUnlock()
+	if !ok || t == nil {
 		return len(s) / 4
 	}
-	return len(tokenizer.Encode(s, nil, nil))
+	return len(t.Encode(s, nil, nil))
 }

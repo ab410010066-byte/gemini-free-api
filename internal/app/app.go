@@ -80,7 +80,7 @@ func Run() {
 	seedProxiesFromConfig() // --proxy / 遗留静态代理并进代理池
 	seedCookiesFromConfig() // --cookie-file / 遗留单 cookie 并进 cookie 池
 	resolvedAPIKey := initAPIKey(*apiKey)
-	initTokenizer()
+	go initTokenizer()
 	startScheduler()
 
 	mux := http.NewServeMux()
