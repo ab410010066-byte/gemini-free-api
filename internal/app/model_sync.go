@@ -39,27 +39,26 @@ type AccountCapabilities struct {
 }
 
 func saveAccountCapabilities(acctID int64, items []OfficialModelItem) AccountCapabilities {
-	hasHydrogen := false
+	hasManualModel := false
 	hasCarbon := false
 	hasNeon := false
 	for _, it := range items {
+		if it.Locked {
+			continue
+		}
+		isAutoHex := it.HexID == hexFlashLite || it.HexID == "cf41b0e0dd7d53e5" || strings.EqualFold(strings.TrimSpace(it.Name), "Auto")
+		if !isAutoHex {
+			hasManualModel = true
+		}
 		switch it.HexID {
-		case hexFlash38:
-			if !it.Locked {
-				hasHydrogen = true
-			}
 		case hexArgon:
-			if !it.Locked {
-				hasCarbon = true
-			}
+			hasCarbon = true
 		case hexPro31:
-			if !it.Locked {
-				hasNeon = true
-			}
+			hasNeon = true
 		}
 	}
 	caps := AccountCapabilities{
-		AutoOnly:  !hasHydrogen && !hasCarbon,
+		AutoOnly:  !hasManualModel,
 		HasCarbon: hasCarbon,
 		HasNeon:   hasNeon,
 		ProbedAt:  time.Now().Unix(),
