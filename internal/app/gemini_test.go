@@ -301,8 +301,8 @@ func TestAccountSupportsModelAutoOnly(t *testing.T) {
 	if accountSupportsModel(9999, ModelConfig{HexID: hexFlash36, Tool: toolImage}) {
 		t.Error("Auto-only 账号不应该用于媒体生成工具")
 	}
-	if accountSupportsModel(9998, ModelConfig{HexID: hexFlash38, Thinking: true}) {
-		t.Error("otAQ7b 标记 locked=true 的模型不应调度给免费账号")
+	if !accountSupportsModel(9998, ModelConfig{HexID: hexFlash38, Thinking: true}) {
+		t.Error("Pro/完整账号即使 otAQ7b 带 Helium4p0 徽章标记也应该允许调度 Helium")
 	}
 	if !accountSupportsModel(9998, ModelConfig{HexID: hexPro31, Thinking: true}) {
 		t.Error("otAQ7b 未锁定的 Neon 应该允许调度")

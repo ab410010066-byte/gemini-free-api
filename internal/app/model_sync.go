@@ -98,15 +98,14 @@ func getAccountCapabilities(acctID int64) (AccountCapabilities, bool) {
 }
 
 // accountSupportsModel 判断指定账号是否能在不触发静默降级的前提下承载该模型。
-// 1. 若该模型 HexID 在此账号的 otAQ7b 清单中明确标记为 locked=true（需付费账号），则拒绝使用此免费账号；
-// 2. 若为 Auto-only 受限账号（仅有 Auto 选单），只允许用于无 Thinking、无媒体工具的 Auto / Flash 请求。
+// 若为 Auto-only 受限账号（如仅有 Auto 选单、无 Helium/Neon/Carbon 的账号），
+// 只允许用于无 Thinking、无媒体工具的 Auto / Flash 请求。
+// 注意：otAQ7b 中的 item[7] (如 "Helium4p0") 是阶梯徽章标记而非“不可用”，
+// 已出现在 Pro 账号选单中的 Helium / Neon 可以正常调度。
 func accountSupportsModel(acctID int64, mc ModelConfig) bool {
 	caps, ok := getAccountCapabilities(acctID)
 	if !ok {
 		return true
-	}
-	if caps.LockedHexes[mc.HexID] {
-		return false
 	}
 	if !caps.AutoOnly {
 		return true
