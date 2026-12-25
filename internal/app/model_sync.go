@@ -30,13 +30,14 @@ var (
 	acctCaps   = map[int64]AccountCapabilities{}
 )
 
-// AccountCapabilities 记录单个账号经 otAQ7b 探针确认的可用模型能力。
+// AccountCapabilities 记录单个账号经 otAQ7b 探针及真实调用反馈确认的可用模型能力。
 type AccountCapabilities struct {
-	AutoOnly    bool            `json:"auto_only"`
-	HasCarbon   bool            `json:"has_carbon"`
-	HasNeon     bool            `json:"has_neon"`
-	LockedHexes map[string]bool `json:"locked_hexes,omitempty"`
-	ProbedAt    int64           `json:"probed_at"`
+	AutoOnly        bool             `json:"auto_only"`
+	HasCarbon       bool             `json:"has_carbon"`
+	HasNeon         bool             `json:"has_neon"`
+	LockedHexes     map[string]bool  `json:"locked_hexes,omitempty"`
+	DowngradedUntil map[string]int64 `json:"downgraded_until,omitempty"`
+	ProbedAt        int64            `json:"probed_at"`
 }
 
 func saveAccountCapabilities(acctID int64, items []OfficialModelItem) AccountCapabilities {
@@ -107,6 +108,9 @@ func accountSupportsModel(acctID int64, mc ModelConfig) bool {
 	if !ok {
 		return true
 	}
+	if until, downgraded := caps.DowngradedUntil[mc.HexID]; downgraded && time.Now().Unix() < until {
+		return false
+	}
 	if !caps.AutoOnly {
 		return true
 	}
@@ -114,6 +118,34 @@ func accountSupportsModel(acctID int64, mc ModelConfig) bool {
 		return false
 	}
 	return mc.HexID == hexFlash36 || mc.HexID == hexFlashLite || mc.HexID == "cf41b0e0dd7d53e5"
+}
+
+// recordModelFeedback 根据每次真实请求的上游回传模型，自动学习并更新该账号的模型可用性：
+// 若某个账号请求非 Flash-Lite 模型却被 Google 静默降级为 3.5 Flash-Lite，则自动冷却 1 小时不再派发该模型。
+func recordModelFeedback(acctID int64, requestedHex, upstreamModel string) {
+	if acctID <= 0 || requestedHex == "" || upstreamModel == "" {
+		return
+	}
+	if requestedHex == hexFlashLite || requestedHex == "cf41b0e0dd7d53e5" {
+		return
+	}
+	isDowngraded := strings.Contains(upstreamModel, "3.5 Flash-Lite")
+
+	acctCapsMu.Lock()
+	caps := acctCaps[acctID]
+	if isDowngraded {
+		if caps.DowngradedUntil == nil {
+			caps.DowngradedUntil = map[string]int64{}
+		}
+		caps.DowngradedUntil[requestedHex] = time.Now().Add(1 * time.Hour).Unix()
+		logf("[models] 账号 #%d 请求 %s 被上游降级为 %s，自动冷却该模型 1 小时", acctID, requestedHex, upstreamModel)
+	} else if caps.DowngradedUntil != nil {
+		if _, exists := caps.DowngradedUntil[requestedHex]; exists {
+			delete(caps.DowngradedUntil, requestedHex)
+		}
+	}
+	acctCaps[acctID] = caps
+	acctCapsMu.Unlock()
 }
 
 // GetOfficialModelsSnapshot 返回最近一次从 Google otAQ7b 同步的官方模型清单快照。
@@ -397,8 +429,7 @@ func SyncOfficialModels() ([]string, error) {
 // startModelAutoSync 定期（每 1 小时）在后台探查 Google 是否更新了官方模型
 func startModelAutoSync() {
 	go func() {
-		// 启动后等待 3 秒，首次自动同步一次
-		time.Sleep(3 * time.Second)
+		// 启动后立即后台同步一次官方模型与账号能力
 		if _, err := SyncOfficialModels(); err != nil {
 			logf("[models] 首次启动模型自动同步跳过: %v", err)
 		}

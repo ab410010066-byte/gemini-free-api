@@ -307,6 +307,17 @@ func TestAccountSupportsModelAutoOnly(t *testing.T) {
 	if !accountSupportsModel(9998, ModelConfig{HexID: hexPro31, Thinking: true}) {
 		t.Error("otAQ7b 未锁定的 Neon 应该允许调度")
 	}
+
+	// 验证真实反馈自学习：某账号请求 Helium 却被降级为 3.5 Flash-Lite 后应自动冷却
+	recordModelFeedback(9998, hexFlash38, "Helium (降級為 3.5 Flash-Lite)")
+	if accountSupportsModel(9998, ModelConfig{HexID: hexFlash38, Thinking: true}) {
+		t.Error("被上游降级为 3.5 Flash-Lite 后，该账号应自动冷却不再调度该模型")
+	}
+	// 当后续真实恢复返回 Helium 时应自动解除冷却
+	recordModelFeedback(9998, hexFlash38, "Helium")
+	if !accountSupportsModel(9998, ModelConfig{HexID: hexFlash38, Thinking: true}) {
+		t.Error("上游恢复正常模型后应自动解除冷却")
+	}
 }
 
 // 没配 cookie 时 3.1 Pro 必然被静默降级成 Flash-Lite，不如干脆不暴露：
