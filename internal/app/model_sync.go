@@ -37,6 +37,7 @@ type AccountCapabilities struct {
 	HasNeon         bool             `json:"has_neon"`
 	LockedHexes     map[string]bool  `json:"locked_hexes,omitempty"`
 	DowngradedUntil map[string]int64 `json:"downgraded_until,omitempty"`
+	DowngradeStreak map[string]int   `json:"downgrade_streak,omitempty"`
 	ProbedAt        int64            `json:"probed_at"`
 }
 
@@ -121,7 +122,7 @@ func accountSupportsModel(acctID int64, mc ModelConfig) bool {
 }
 
 // recordModelFeedback 根据每次真实请求的上游回传模型，自动学习并更新该账号的模型可用性：
-// 若某个账号请求非 Flash-Lite 模型却被 Google 静默降级为 3.5 Flash-Lite，则自动冷却 1 小时不再派发该模型。
+// 若某个账号连续 2 次请求非 Flash-Lite 模型却被 Google 静默降级为 3.5 Flash-Lite，则自动冷却 5 分钟不再派发该模型。
 func recordModelFeedback(acctID int64, requestedHex, upstreamModel string) {
 	if acctID <= 0 || requestedHex == "" || upstreamModel == "" {
 		return
@@ -134,13 +135,23 @@ func recordModelFeedback(acctID int64, requestedHex, upstreamModel string) {
 	acctCapsMu.Lock()
 	caps := acctCaps[acctID]
 	if isDowngraded {
-		if caps.DowngradedUntil == nil {
-			caps.DowngradedUntil = map[string]int64{}
+		if caps.DowngradeStreak == nil {
+			caps.DowngradeStreak = map[string]int{}
 		}
-		caps.DowngradedUntil[requestedHex] = time.Now().Add(1 * time.Hour).Unix()
-		logf("[models] 账号 #%d 请求 %s 被上游降级为 %s，自动冷却该模型 1 小时", acctID, requestedHex, upstreamModel)
-	} else if caps.DowngradedUntil != nil {
-		if _, exists := caps.DowngradedUntil[requestedHex]; exists {
+		caps.DowngradeStreak[requestedHex]++
+		if caps.DowngradeStreak[requestedHex] >= 2 {
+			if caps.DowngradedUntil == nil {
+				caps.DowngradedUntil = map[string]int64{}
+			}
+			caps.DowngradedUntil[requestedHex] = time.Now().Add(5 * time.Minute).Unix()
+			logf("[models] 账号 #%d 连续 %d 次请求 %s 被上游降级为 %s，自动冷却该模型 5 分钟",
+				acctID, caps.DowngradeStreak[requestedHex], requestedHex, upstreamModel)
+		}
+	} else {
+		if caps.DowngradeStreak != nil {
+			delete(caps.DowngradeStreak, requestedHex)
+		}
+		if caps.DowngradedUntil != nil {
 			delete(caps.DowngradedUntil, requestedHex)
 		}
 	}

@@ -308,10 +308,14 @@ func TestAccountSupportsModelAutoOnly(t *testing.T) {
 		t.Error("otAQ7b 未锁定的 Neon 应该允许调度")
 	}
 
-	// 验证真实反馈自学习：某账号请求 Helium 却被降级为 3.5 Flash-Lite 后应自动冷却
+	// 验证真实反馈自学习：连续 2 次请求 Helium 被降级为 3.5 Flash-Lite 后应自动冷却
+	recordModelFeedback(9998, hexFlash38, "Helium (降級為 3.5 Flash-Lite)")
+	if !accountSupportsModel(9998, ModelConfig{HexID: hexFlash38, Thinking: true}) {
+		t.Error("仅单次偶发降级不应立刻冷却账号")
+	}
 	recordModelFeedback(9998, hexFlash38, "Helium (降級為 3.5 Flash-Lite)")
 	if accountSupportsModel(9998, ModelConfig{HexID: hexFlash38, Thinking: true}) {
-		t.Error("被上游降级为 3.5 Flash-Lite 后，该账号应自动冷却不再调度该模型")
+		t.Error("连续 2 次被上游降级为 3.5 Flash-Lite 后，该账号应自动冷却不再调度该模型")
 	}
 	// 当后续真实恢复返回 Helium 时应自动解除冷却
 	recordModelFeedback(9998, hexFlash38, "Helium")
