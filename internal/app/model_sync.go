@@ -359,8 +359,13 @@ func SyncOfficialModels() ([]string, error) {
 	modelsMu.Lock()
 	defer modelsMu.Unlock()
 
-	// 从默认内置模型基底出发，保证基础模型、媒体工具等永不丢失
-	newModels := cloneDefaultModels()
+	// 仅保留媒体工具模型 + Google otAQ7b 实时返回的最新模型，不再把已淘汰的 3.x 旧模型名塞进 /v1/models
+	newModels := map[string]ModelConfig{}
+	for k, v := range defaultModels {
+		if v.Tool > 0 {
+			newModels[k] = v
+		}
+	}
 	newHexNames := map[string]string{
 		hexFlash36:         "3.6 Flash",
 		"cf41b0e0dd7d53e5": "Auto",
@@ -369,6 +374,9 @@ func SyncOfficialModels() ([]string, error) {
 
 	for _, item := range items {
 		baseID := sanitizeModelName(item.Desc, item.Name)
+		if strings.EqualFold(strings.TrimSpace(item.Name), "Auto") || baseID == "gemini-adapts-to-your-needs" {
+			baseID = "gemini-auto"
+		}
 		desc := item.Desc
 		if desc == "" {
 			desc = item.Name
@@ -393,36 +401,6 @@ func SyncOfficialModels() ([]string, error) {
 		}
 		thinkingID := baseID + "-thinking"
 		newModels[thinkingID] = thinkingMC
-
-		// 针对已知官方 HexID 显式绑定标准别名，避免 Google UI 文案变动导致别名失效
-		switch item.HexID {
-		case hexFlash38:
-			newModels["gemini-3.8-flash"] = baseMC
-			newModels["gemini-3.8-flash-thinking"] = thinkingMC
-			newModels["gemini-3.7-flash"] = baseMC
-			newModels["gemini-3.7-flash-thinking"] = thinkingMC
-		case hexPro31:
-			newModels["gemini-3.1-pro"] = baseMC
-			newModels["gemini-3.1-pro-thinking"] = thinkingMC
-		case hexFlashLite:
-			newModels["gemini-3.5-flash-lite"] = baseMC
-			newModels["gemini-3.5-flash-lite-thinking"] = thinkingMC
-			newModels["gemini-auto"] = baseMC
-			newModels["gemini-auto-thinking"] = thinkingMC
-		case hexArgon:
-			newModels["gemini-4-argon"] = baseMC
-			newModels["gemini-argon"] = baseMC
-			newModels["gemini-4-argon-thinking"] = thinkingMC
-			newModels["gemini-argon-thinking"] = thinkingMC
-		}
-	}
-
-	// 补充通用别名映射
-	if v, ok := newModels["gemini-4-carbon"]; ok {
-		newModels["gemini-carbon"] = v
-	}
-	if v, ok := newModels["gemini-4-carbon-thinking"]; ok {
-		newModels["gemini-carbon-thinking"] = v
 	}
 
 	Models = newModels

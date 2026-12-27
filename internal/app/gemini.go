@@ -190,16 +190,28 @@ func resolveModel(modelName string) (string, ModelConfig, error) {
 			}
 		}
 
-		// 针对第三方多模态客户端（如 NextChat / Cherry Studio）的视觉与兼容别名映射
+		// 针对第三方多模态客户端与历史旧名称的兼容别名映射（不在 /v1/models 中暴露，仅做平滑兼容）
 		aliasMap := map[string]string{
-			"gpt-4o":                  "gemini-3.8-flash",
-			"gemini-1.5-flash":        "gemini-3.6-flash",
-			"gemini-1.5-pro":          "gemini-3.1-pro",
-			"gemini-hydrogen":         "gemini-4-hydrogen",
-			"gemini-hydrogen-vision":  "gemini-4-hydrogen",
-			"gemini-hydrogen-thinking": "gemini-4-hydrogen-thinking",
-			"gemini-carbon":           "gemini-4-carbon",
-			"gemini-argon":            "gemini-4-argon",
+			"gpt-4o":                              "gemini-helium",
+			"gemini-1.5-flash":                    "gemini-helium",
+			"gemini-1.5-pro":                      "gemini-neon",
+			"gemini-3.8-flash":                    "gemini-helium",
+			"gemini-3.8-flash-thinking":           "gemini-helium-thinking",
+			"gemini-3.7-flash":                    "gemini-helium",
+			"gemini-3.7-flash-thinking":           "gemini-helium-thinking",
+			"gemini-4-hydrogen":                   "gemini-helium",
+			"gemini-4-hydrogen-thinking":          "gemini-helium-thinking",
+			"gemini-hydrogen":                     "gemini-helium",
+			"gemini-hydrogen-vision":              "gemini-helium",
+			"gemini-hydrogen-thinking":            "gemini-helium-thinking",
+			"gemini-3.1-pro":                      "gemini-neon",
+			"gemini-3.1-pro-thinking":             "gemini-neon-thinking",
+			"gemini-4-neon":                       "gemini-neon",
+			"gemini-4-neon-thinking":              "gemini-neon-thinking",
+			"gemini-adapts-to-your-needs":         "gemini-auto",
+			"gemini-adapts-to-your-needs-thinking": "gemini-auto-thinking",
+			"gemini-carbon":                       "gemini-4-carbon",
+			"gemini-argon":                        "gemini-4-argon",
 		}
 		if target, isAlias := aliasMap[normalized]; isAlias {
 			if targetMC, targetOK := availableModels()[target]; targetOK {
