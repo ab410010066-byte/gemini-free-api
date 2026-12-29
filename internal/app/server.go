@@ -162,6 +162,9 @@ func callGemini(prompt, latest string, mc ModelConfig, tools []map[string]interf
 			if msg == "" {
 				msg = "媒体产物取回失败"
 			}
+			if text != "" {
+				return "", nil, res, fmt.Errorf("upstream returned text instead of media (%s): %s", msg, truncate(text, 240))
+			}
 			return "", nil, res, fmt.Errorf("media generation succeeded but artifact retrieval failed: %s", msg)
 		}
 		// 产物以 base64 data URL 追加到正文（可能没正文，只有图/乐/视频）。

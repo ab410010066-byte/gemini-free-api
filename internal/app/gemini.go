@@ -848,6 +848,11 @@ func extractUpstreamModel(raw string) string {
 	modelsMu.RUnlock()
 
 	if ok && officialName != "" {
+		// 媒体工具模型（如 Nano Banana / Imagen / Veo / Lyria）直接展示真实媒体模型名，不标为"降級"
+		if strings.Contains(rawLabel, "Nano Banana") || strings.Contains(rawLabel, "Imagen") ||
+			strings.Contains(rawLabel, "Veo") || strings.Contains(rawLabel, "Lyria") {
+			return rawLabel
+		}
 		// Auto 模式（8c46e95b1a07cecc / cf41b0e0dd7d53e5）：结合 Google 帧内实际路由的模型名一起展示
 		if strings.EqualFold(officialName, "Auto") && rawLabel != "" && !strings.EqualFold(rawLabel, "Auto") {
 			if hasThinking {
