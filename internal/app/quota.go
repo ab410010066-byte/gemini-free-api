@@ -34,6 +34,19 @@ var (
 )
 
 var preloadScriptRe = regexp.MustCompile(`(?s)<script\s+type=["']application/json["']\s+data-bg3-relay-preload[^>]*>(.*?)</script>`)
+var escapedUsageRe = regexp.MustCompile(`\\"getUsageInfo\\":(\{\\"subscriptionTier\\".*?\\"\}\s*\])[^}]*\}`)
+
+type getUsageInfoPayload struct {
+	SubscriptionTier string `json:"subscriptionTier"`
+	Pools            []struct {
+		PoolType         string  `json:"poolType"`
+		PercentageUsed   float64 `json:"percentageUsed"`
+		RemainingCredits string  `json:"remainingCredits"`
+		Gxu              *struct {
+			WindowRefreshesAt string `json:"windowRefreshesAt"`
+		} `json:"gxu"`
+	} `json:"pools"`
+}
 
 type relayPreloadData struct {
 	Events []struct {
@@ -47,16 +60,7 @@ type relayChunkItem struct {
 	Data *struct {
 		Viewer *struct {
 			Rpcs *struct {
-				GetUsageInfo *struct {
-					SubscriptionTier string `json:"subscriptionTier"`
-					Pools            []struct {
-						PoolType       string  `json:"poolType"`
-						PercentageUsed float64 `json:"percentageUsed"`
-						Gxu            *struct {
-							WindowRefreshesAt string `json:"windowRefreshesAt"`
-						} `json:"gxu"`
-					} `json:"pools"`
-				} `json:"getUsageInfo"`
+				GetUsageInfo *getUsageInfoPayload `json:"getUsageInfo"`
 			} `json:"rpcs"`
 		} `json:"viewer"`
 	} `json:"data"`
@@ -157,6 +161,87 @@ func fetchUsagePage(cookie, proxyURL string) ([]byte, error) {
 	return body, nil
 }
 
+func applyUsageInfo(q *AccountQuota, info *getUsageInfoPayload) {
+	if info == nil {
+		return
+	}
+	if info.SubscriptionTier == "TIER1" || (info.SubscriptionTier != "" && info.SubscriptionTier != "FREE") {
+		q.Tier = "PRO"
+	}
+	for _, pool := range info.Pools {
+		pct := math.Round(pool.PercentageUsed*1000) / 10 // 一位小数百分比
+		resetTime := ""
+		if pool.Gxu != nil {
+			resetTime = pool.Gxu.WindowRefreshesAt
+		}
+		switch pool.PoolType {
+		case "GXU_FIVE_HOURLY":
+			q.FiveHourlyPct = pct
+			q.FiveHourlyReset = resetTime
+		case "GXU_WEEKLY":
+			q.WeeklyPct = pct
+			q.WeeklyReset = resetTime
+		}
+	}
+}
+
+// extractEscapedUsageInfo 从新版 /usage HTML 的转义 JSON 片段中解析 getUsageInfo
+func extractEscapedUsageInfo(html []byte) *getUsageInfoPayload {
+	s := string(html)
+	idx := strings.Index(s, `\"getUsageInfo\":{\"subscriptionTier\"`)
+	if idx < 0 {
+		return nil
+	}
+	start := idx + len(`\"getUsageInfo\":`)
+	// 向后截取足够长度，先反转义 \" -> " 与 \\ -> \，再按括号深度精确截断 JSON 对象
+	limit := start + 4096
+	if limit > len(s) {
+		limit = len(s)
+	}
+	raw := strings.ReplaceAll(s[start:limit], `\"`, `"`)
+	raw = strings.ReplaceAll(raw, `\\`, `\`)
+
+	depth := 0
+	inStr := false
+	escaped := false
+	end := -1
+	for i := 0; i < len(raw); i++ {
+		ch := raw[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if ch == '\\' && inStr {
+			escaped = true
+			continue
+		}
+		if ch == '"' {
+			inStr = !inStr
+			continue
+		}
+		if inStr {
+			continue
+		}
+		if ch == '{' {
+			depth++
+		} else if ch == '}' {
+			depth--
+			if depth == 0 {
+				end = i + 1
+				break
+			}
+		}
+	}
+	if end <= 0 {
+		return nil
+	}
+	var info getUsageInfoPayload
+	if err := json.Unmarshal([]byte(raw[:end]), &info); err != nil {
+		return nil
+	}
+	return &info
+}
+
 // parseUsageHTML 从 /usage HTML 提取配额数据
 func parseUsageHTML(accountID int64, html []byte) (AccountQuota, error) {
 	q := AccountQuota{
@@ -171,18 +256,8 @@ func parseUsageHTML(accountID int64, html []byte) (AccountQuota, error) {
 		return q, fmt.Errorf("%s", q.Error)
 	}
 
-	matches := preloadScriptRe.FindAllSubmatch(html, -1)
-	if len(matches) == 0 {
-		// 页面能打开但没有 preload 脚本，通常是 Free 用户且未开启用量页面特性
-		if !strings.Contains(str, `"SNlM0e"`) {
-			q.Error = "未检测到登录态 SNlM0e"
-			return q, fmt.Errorf("%s", q.Error)
-		}
-		q.Tier = "Free"
-		return q, nil
-	}
-
 	var foundUsage bool
+	matches := preloadScriptRe.FindAllSubmatch(html, -1)
 	for _, m := range matches {
 		if len(m) < 2 {
 			continue
@@ -205,26 +280,8 @@ func parseUsageHTML(accountID int64, html []byte) (AccountQuota, error) {
 			for _, item := range items {
 				if item.Data != nil && item.Data.Viewer != nil && item.Data.Viewer.Rpcs != nil &&
 					item.Data.Viewer.Rpcs.GetUsageInfo != nil {
-					info := item.Data.Viewer.Rpcs.GetUsageInfo
 					foundUsage = true
-					if info.SubscriptionTier == "TIER1" || info.SubscriptionTier != "" {
-						q.Tier = "PRO"
-					}
-					for _, pool := range info.Pools {
-						pct := math.Round(pool.PercentageUsed*1000) / 10 // 一位小数百分比
-						resetTime := ""
-						if pool.Gxu != nil {
-							resetTime = pool.Gxu.WindowRefreshesAt
-						}
-						switch pool.PoolType {
-						case "GXU_FIVE_HOURLY":
-							q.FiveHourlyPct = pct
-							q.FiveHourlyReset = resetTime
-						case "GXU_WEEKLY":
-							q.WeeklyPct = pct
-							q.WeeklyReset = resetTime
-						}
-					}
+					applyUsageInfo(&q, item.Data.Viewer.Rpcs.GetUsageInfo)
 				}
 
 				if len(item.Errors) > 0 {
@@ -237,6 +294,14 @@ func parseUsageHTML(accountID int64, html []byte) (AccountQuota, error) {
 					}
 				}
 			}
+		}
+	}
+
+	// 新版 /usage HTML 将 getUsageInfo 内嵌在转义 JSON 中，fallback 解析它
+	if !foundUsage {
+		if info := extractEscapedUsageInfo(html); info != nil {
+			foundUsage = true
+			applyUsageInfo(&q, info)
 		}
 	}
 

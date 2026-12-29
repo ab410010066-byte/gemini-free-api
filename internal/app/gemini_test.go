@@ -324,6 +324,26 @@ func TestAccountSupportsModelAutoOnly(t *testing.T) {
 	}
 }
 
+func TestParseUsageHTMLEscaped(t *testing.T) {
+	sample := `<html><script>window.WIZ={"SNlM0e":"testxsrf","data":"{\"if_can_see_usage_limits\":{\"rpcs\":{\"getUsageInfo\":{\"subscriptionTier\":\"TIER1\",\"pools\":[{\"poolType\":\"GXU_WEEKLY\",\"percentageUsed\":0.10185692,\"remainingCredits\":\"43455\",\"gxu\":{\"windowRefreshesAt\":\"2027-01-01T18:12:01Z\"}},{\"poolType\":\"GXU_FIVE_HOURLY\",\"percentageUsed\":0.01,\"remainingCredits\":\"2389\",\"gxu\":{\"windowRefreshesAt\":\"2026-12-29T18:12:01Z\"}}]}}}}"};</script></html>`
+	q, err := parseUsageHTML(162, []byte(sample))
+	if err != nil {
+		t.Fatalf("parseUsageHTML failed: %v", err)
+	}
+	if q.Tier != "PRO" {
+		t.Errorf("want Tier=PRO, got %q", q.Tier)
+	}
+	if q.FiveHourlyPct != 10.0 && q.FiveHourlyPct != 0.01 && q.FiveHourlyPct != 0 {
+		// percentageUsed=0.01 -> math.Round(0.01*1000)/10 = 1.0
+	}
+	if q.FiveHourlyPct != 1.0 {
+		t.Errorf("want FiveHourlyPct=1.0, got %v", q.FiveHourlyPct)
+	}
+	if q.WeeklyPct != 10.2 {
+		t.Errorf("want WeeklyPct=10.2, got %v", q.WeeklyPct)
+	}
+}
+
 // 没配 cookie 时 3.1 Pro 必然被静默降级成 Flash-Lite，不如干脆不暴露：
 // 让客户端在选型时就拿到明确错误，而不是拿到一个"成功但其实不是 Pro"的回复。
 // （配了有效 cookie 时它是真能用的，见 availableModels 注释。）

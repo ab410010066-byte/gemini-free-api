@@ -157,6 +157,16 @@ func callGemini(prompt, latest string, mc ModelConfig, tools []map[string]interf
 	// 媒体模型（生图/音乐）：生成 200 了但产物字节没取回来，直接报错而不是返回一个
 	// 只有文字没有图的半成品 —— 客户端要的就是那张图/那段乐。
 	if mc.Tool == toolImage || mc.Tool == toolMusic || mc.Tool == toolVideo {
+		// 若当前账号未产出媒体且尚未向客户端流式吐字，自动切换下一个可用账号重试一次
+		if len(res.Artifacts) == 0 && res.Emitted == "" && res.AccountID > 0 {
+			if _, enabled := accountCount(); enabled > 1 {
+				logf("[media] 账号 #%d (%s) 未产出媒体 (%s)，自动切换下一个账号重试一次", res.AccountID, res.AccountLabel, res.MediaErr)
+				if res2, err2 := streamGenerateWithFiles(prompt, latest, mc, images, onDelta, onReasoning); err2 == nil {
+					res = res2
+					text = extractResponseText(res.Raw)
+				}
+			}
+		}
 		if len(res.Artifacts) == 0 {
 			msg := res.MediaErr
 			if msg == "" {
